@@ -1,0 +1,52 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isDeskStaff() {
+      return request.auth != null && (
+        request.auth.token.staff == true ||
+        request.auth.token.email != null
+      );
+    }
+
+    // Public student Lost & Found reports (students need no login)
+    match /items/{itemId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['type', 'title', 'location', 'timestamp', 'status'])
+                    && request.resource.data.type in ['Lost', 'Found']
+                    && request.resource.data.title is string
+                    && request.resource.data.title.size() > 0
+                    && request.resource.data.title.size() <= 200
+                    && !('hiddenDetail' in request.resource.data);
+      allow update, delete: if isDeskStaff();
+    }
+
+    // Private hidden intake clues: never readable by unauthenticated claimants
+    match /itemSecrets/{itemId} {
+      allow read: if isDeskStaff();
+      allow create: if request.resource.data.keys().hasOnly(['hiddenDetail', 'updatedAt'])
+                    && request.resource.data.hiddenDetail is string
+                    && request.resource.data.hiddenDetail.size() <= 500;
+      allow update, delete: if isDeskStaff();
+    }
+
+    // Approved / Collected Pickup Code claims
+    match /claims/{claimId} {
+      allow read: if isDeskStaff();
+      allow create: if request.resource.data.keys().hasAll(['pickupCode', 'foundItemId', 'lostItemId', 'status'])
+                    && request.resource.data.status == 'Approved'
+                    && request.resource.data.pickupCode is string
+                    && request.resource.data.pickupCode.size() == 6;
+      allow update: if isDeskStaff();
+      allow delete: if false;
+    }
+
+    // Live Agent Activity Log (append-only)
+    match /agentLogs/{logId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['agent', 'step'])
+                    && request.resource.data.agent is string
+                    && request.resource.data.step is string;
+      allow update, delete: if false;
+    }
+  }
+}
